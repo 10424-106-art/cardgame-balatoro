@@ -15,13 +15,92 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf unzip
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install tauri-cli
         run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Prepare Tauri Project from ZIP
+        run: |
+          mkdir -p dist
+          unzip -q game.zip -d temp_game
+          find temp_game -name "index.html" -exec dirname {} \; | head -n 1 | xargs -I {} cp -r {}/. dist/
+          
+          mkdir -p src-tauri/src src-tauri/icons
+          cp dist/assets/icon.png src-tauri/icons/icon.png || true
+
+          cat << 'EOF' > src-tauri/Cargo.toml
+          [package]
+          name = "cardante"
+          version = "0.1.0"
+          edition = "2021"
+
+          [lib]
+          name = "cardante_lib"
+          crate-type = ["staticlib", "cdylib", "rlib"]
+
+          [build-dependencies]
+          tauri-build = { version = "2", features = [] }
+
+          [dependencies]
+          tauri = { version = "2", features = [] }
+          serde = { version = "1", features = ["derive"] }
+          serde_json = "1"
+          EOF
+
+          cat << 'EOF' > src-tauri/build.rs
+          fn main() {
+              tauri_build::build()
+          }
+          EOF
+
+          cat << 'EOF' > src-tauri/src/lib.rs
+          #[cfg_attr(mobile, tauri::mobile_entry_point)]
+          pub fn run() {
+              tauri::Builder::default()
+                  .run(tauri::generate_context!())
+                  .expect("error while running tauri application");
+          }
+          EOF
+
+          cat << 'EOF' > src-tauri/src/main.rs
+          #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+          fn main() {
+              cardante_lib::run()
+          }
+          EOF
+
+          cat << 'EOF' > src-tauri/tauri.conf.json
+          {
+            "$schema": "https://tauri.app",
+            "productName": "Cardante",
+            "version": "0.1.0",
+            "identifier": "com.cardante.game",
+            "build": {
+              "frontendDist": "../dist"
+            },
+            "app": {
+              "windows": [
+                {
+                  "title": "Cardante",
+                  "fullscreen": true,
+                  "resizable": true
+                }
+              ],
+              "security": {
+                "csp": null
+              }
+            },
+            "bundle": {
+              "active": true,
+              "targets": ["deb", "appimage"],
+              "icon": ["icons/icon.png"]
+            }
+          }
+          EOF
 
       - name: Build Tauri App
         run: cargo tauri build
