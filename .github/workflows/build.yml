@@ -1,4 +1,4 @@
-name: Build Chromebook Linux App
+name: Build Android APK
 
 on:
   push:
@@ -6,24 +6,35 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-linux:
+  build-android:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf unzip
+          sudo apt-get install -y unzip
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Install tauri-cli
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Prepare Tauri Project from ZIP
+      - name: Prepare Tauri Android Project
         run: |
           mkdir -p dist
           unzip -q game.zip -d temp_game
@@ -86,8 +97,7 @@ jobs:
               "windows": [
                 {
                   "title": "Cardante",
-                  "fullscreen": true,
-                  "resizable": true
+                  "fullscreen": true
                 }
               ],
               "security": {
@@ -96,19 +106,16 @@ jobs:
             },
             "bundle": {
               "active": true,
-              "targets": ["deb", "appimage"],
               "icon": ["icons/icon.png"]
             }
           }
           EOF
 
-      - name: Build Tauri App
-        run: cargo tauri build
+          cargo tauri android init --ci
+          cargo tauri android build --apk --debug
 
-      - name: Upload AppImage and deb
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: cardante-chromebook-linux
-          path: |
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/appimage/*.AppImage
+          name: cardante-android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk
